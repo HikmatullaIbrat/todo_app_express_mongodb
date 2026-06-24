@@ -544,6 +544,7 @@ users
 15. External APIs
 16. Message Queues
 17. Production Error Handling
+18. Implement different MongoDB operations.
 ```
 
 This progression mirrors how a real SaaS backend evolves and will expose you to nearly every backend concept employers expect from a Node.js/Express developer. I'd start with **Express + PostgreSQL + Prisma from day one**, even for the CRUD phase, so you don't have to rewrite the storage layer later.

@@ -40,3 +40,5 @@ const taskSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+// Exports the model so that it can be used in other parts of the application, such as the task controller.
+module.exports = mongoose.model("Task", taskSchema);

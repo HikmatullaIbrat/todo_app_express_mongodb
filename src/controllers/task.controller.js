@@ -57,14 +57,18 @@ const getTaskById = async (req, res) => {
 
 const updateTask = async (req, res) => {
   try {
-    const task = await Task.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
+    // Normalize enum fields so that they are always stored in lowercase, regardless of how the client sends them.
+    //  This ensures consistency in the database and avoids issues with case sensitivity when querying or filtering tasks based on these fields.
+    if (req.body.status) {
+      req.body.status = req.body.status.toLowerCase();
+    }
+
+    if (req.body.priority) {
+      req.body.priority = req.body.priority.toLowerCase();
+    }
+
+    // Find the task
+    const task = await Task.findById(req.params.id);
 
     if (!task) {
       return res.status(404).json({
@@ -73,10 +77,17 @@ const updateTask = async (req, res) => {
       });
     }
 
+    // Apply updates correctly
+    task.set(req.body);
+
+    // Save changes
+    await task.save();
+
     res.status(200).json({
       success: true,
       data: task,
     });
+
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -84,6 +95,8 @@ const updateTask = async (req, res) => {
     });
   }
 };
+
+
 
 const deleteTask = async (req, res) => {
   try {

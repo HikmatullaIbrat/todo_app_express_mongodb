@@ -548,3 +548,249 @@ users
 ```
 
 This progression mirrors how a real SaaS backend evolves and will expose you to nearly every backend concept employers expect from a Node.js/Express developer. I'd start with **Express + PostgreSQL + Prisma from day one**, even for the CRUD phase, so you don't have to rewrite the storage layer later.
+
+
+
+
+                              Authorization
+
+You're thinking about this the right way. In a real application, the **login page is usually the entry point**, and the backend decides what the user is allowed to do based on their identity and role.
+
+## A typical flow
+
+```text
+User visits the app
+        │
+        ▼
+   Login Page
+        │
+        ▼
+POST /api/auth/login
+        │
+        ▼
+Backend verifies credentials
+        │
+        ▼
+Returns:
+- JWT token
+- User information (id, name, role)
+        │
+        ▼
+Frontend stores token
+        │
+        ▼
+Redirect to Dashboard
+        │
+        ▼
+Dashboard changes according to role
+```
+
+For example:
+
+### Employee
+
+```
+Login
+   ↓
+Employee Dashboard
+   ↓
+My Tasks
+Create Task
+Update My Tasks
+```
+
+### Admin
+
+```
+Login
+   ↓
+Admin Dashboard
+   ↓
+All Tasks
+Manage Employees
+Assign Tasks
+Reports
+```
+
+### Super Admin
+
+```
+Login
+   ↓
+Super Admin Dashboard
+   ↓
+Everything
+Manage Admins
+Manage Employees
+System Settings
+```
+
+Notice that **everyone logs in through the same page**. The application doesn't ask, "Are you an admin?" It learns that from the authenticated user's role returned by the backend.
+
+---
+
+# Roles vs. Ownership
+
+These are related, but they solve different problems.
+
+## Roles = "What kind of user are you?"
+
+Examples:
+
+| Role        | Permissions                    |
+| ----------- | ------------------------------ |
+| Employee    | Create tasks, view own tasks   |
+| Admin       | Manage employees, assign tasks |
+| Super Admin | Manage the entire system       |
+
+Think of roles as **job titles**.
+
+---
+
+## Ownership = "Who does this data belong to?"
+
+Imagine three employees:
+
+* Alice
+* Bob
+* Charlie
+
+Alice creates a task:
+
+```
+Prepare monthly report
+```
+
+In MongoDB it might look like:
+
+```json
+{
+  "_id": "...",
+  "title": "Prepare monthly report",
+  "owner": "aliceUserId"
+}
+```
+
+Now Bob tries to edit it.
+
+Your backend checks:
+
+```text
+Is Bob the owner?
+```
+
+No.
+
+So Bob gets:
+
+```
+403 Forbidden
+```
+
+Ownership is about **who owns a specific record**, regardless of role.
+
+---
+
+## Combining roles and ownership
+
+This is where real systems become powerful.
+
+Suppose your rules are:
+
+| Action                       | Employee | Admin | Super Admin |
+| ---------------------------- | -------- | ----- | ----------- |
+| View own tasks               | ✅        | ✅     | ✅           |
+| View everyone's tasks        | ❌        | ✅     | ✅           |
+| Edit own tasks               | ✅        | ✅     | ✅           |
+| Edit another employee's task | ❌        | ✅     | ✅           |
+| Delete tasks                 | ❌        | ❌     | ✅           |
+
+Now both role and ownership matter.
+
+For example:
+
+```text
+Task owner = Alice
+
+Bob (Employee)
+    ❌ Cannot edit
+
+Alice (Employee)
+    ✅ Can edit
+
+Admin
+    ✅ Can edit
+
+Super Admin
+    ✅ Can edit
+```
+
+---
+
+## Why both are needed
+
+Imagine a banking application.
+
+### Role
+
+```
+Customer
+Teller
+Manager
+```
+
+### Ownership
+
+Customer A should only see **their own account**.
+
+Even though Customer B has the same role ("Customer"), they must not see Customer A's balance.
+
+The backend checks:
+
+```
+Role: Customer
+Owner: Same account?
+```
+
+Only if both conditions are satisfied is access granted.
+
+---
+
+## For your task management app
+
+A realistic permission model would be:
+
+### Employee
+
+* View own tasks
+* Create tasks
+* Edit own tasks
+* Mark own tasks as completed
+* Cannot delete tasks
+
+### Admin
+
+* View all employee tasks
+* Assign tasks
+* Edit any task
+* Manage employees
+* Cannot create or delete other admins
+
+### Super Admin
+
+* Everything an Admin can do
+* Create/remove Admins
+* Change roles
+* System configuration
+
+---
+
+### Recommended development order
+
+1. **Finish authentication** (login, JWT, protected routes).
+2. **Add role-based authorization** (`superadmin`, `admin`, `employee`).
+3. **Add ownership** to tasks with an `owner` field.
+4. **Build the Next.js login page**.
+5. **After login, redirect to a common dashboard** that shows different navigation and features based on the user's role.
+
+This approach gives you a secure backend first, and then a frontend that simply reflects the permissions the backend enforces.

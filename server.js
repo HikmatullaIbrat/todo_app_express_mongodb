@@ -1,9 +1,12 @@
 
 
 require("dotenv").config();
+//const cors = require("cors");
 
 const mongoose = require("mongoose");
 const app = require("./app");
+
+
 
 mongoose
   .connect(process.env.MONGODB_URI)

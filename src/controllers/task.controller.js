@@ -1,56 +1,85 @@
-
 const Task = require("../models/task");
+const {
+  buildTaskFilter,
+  buildSortOptions,
+  sortTasksInMemory,
+  canAccessTask,
+  canModifyTask,
+  isAdminRole,
+} = require("../utils/taskAccess");
+const { logActivity } = require("../utils/activityLogger");
+const {
+  notifyTaskAssigned,
+  notifyTaskCompleted,
+} = require("../utils/notificationService");
 
-const isOwner = require("../middleware/auth.isOwner");
+const populateOptions = [
+  { path: "createdBy", select: "name email role" },
+  { path: "assignedTo", select: "name email role" },
+  { path: "team", select: "name" },
+];
+
+const normalizeEnums = (body) => {
+  if (body.status) body.status = body.status.toLowerCase();
+  if (body.priority) body.priority = body.priority.toLowerCase();
+};
 
 const createTask = async (req, res) => {
   try {
-    console.log(req.user.id);
+    normalizeEnums(req.body);
+
     const task = new Task({
-      ...req.body,
+      title: req.body.title,
+      description: req.body.description,
+      status: req.body.status,
+      priority: req.body.priority,
+      dueDate: req.body.dueDate,
+      reminderDate: req.body.reminderDate,
+      createdBy: req.user.id,
+      assignedTo: req.body.assignedTo || req.user.id,
+      team: req.body.team,
       owner: req.user.id,
-      
     });
 
     await task.save();
+    await task.populate(populateOptions);
 
-    res.status(201).json(task);
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: error.message,
+    await logActivity({
+      userId: req.user.id,
+      action: "CREATE_TASK",
+      task,
     });
+
+    if (
+      req.body.assignedTo &&
+      req.body.assignedTo.toString() !== req.user.id.toString()
+    ) {
+      await notifyTaskAssigned(task, req.body.assignedTo);
+      await logActivity({
+        userId: req.user.id,
+        action: "ASSIGN_TASK",
+        task,
+        metadata: { assignedTo: req.body.assignedTo },
+      });
+    }
+
+    res.status(201).json({ success: true, data: task });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
   }
 };
-// const getTasks = async (req, res) => {
-//   try {
-//     const tasks = await Task.find();
 
-//     res.status(200).json({
-//       success: true,
-//       count: tasks.length,
-//       data: tasks,
-//     });
-//     console.log(req.user);
-//   } catch (error) {
-//     res.status(500).json({
-//       success: false,
-//       message: error.message,
-//     });
-//   }
-// };
 const getTasks = async (req, res) => {
   try {
-    const isEmployee = req.user.role === "employee";
+    const filter = await buildTaskFilter(req.user, req.query);
+    const sortOptions = buildSortOptions(req.query);
 
-    let tasks;
+    let tasks = await Task.find(filter)
+      .populate(populateOptions)
+      .sort(sortOptions);
 
-    if (isEmployee) {
-      tasks = await Task.find({
-        owner: req.user.id,
-      });
-    } else {
-      tasks = await Task.find();
+    if (req.query.sortBy === "priority" || req.query.sortBy === "status") {
+      tasks = sortTasksInMemory(tasks, req.query);
     }
 
     res.status(200).json({
@@ -58,18 +87,38 @@ const getTasks = async (req, res) => {
       count: tasks.length,
       data: tasks,
     });
-
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const getOverdueTasks = async (req, res) => {
+  try {
+    const filter = await buildTaskFilter(req.user, {
+      ...req.query,
+      overdue: "true",
     });
+
+    const tasks = await Task.find(filter)
+      .populate(populateOptions)
+      .sort({ dueDate: 1 });
+
+    res.status(200).json({
+      success: true,
+      count: tasks.length,
+      data: tasks,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
 const getTaskById = async (req, res) => {
   try {
-    const task = await Task.findById(req.params.id);
+    const task = await Task.findOne({
+      _id: req.params.id,
+      deletedAt: null,
+    }).populate(populateOptions);
 
     if (!task) {
       return res.status(404).json({
@@ -78,32 +127,25 @@ const getTaskById = async (req, res) => {
       });
     }
 
-    res.status(200).json({
-      success: true,
-      data: task,
-    });
+    const hasAccess = await canAccessTask(req.user, task);
+    if (!hasAccess) {
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    }
+
+    res.status(200).json({ success: true, data: task });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
 const updateTask = async (req, res) => {
   try {
-    // Normalize enum fields so that they are always stored in lowercase, regardless of how the client sends them.
-    //  This ensures consistency in the database and avoids issues with case sensitivity when querying or filtering tasks based on these fields.
-    if (req.body.status) {
-      req.body.status = req.body.status.toLowerCase();
-    }
+    normalizeEnums(req.body);
 
-    if (req.body.priority) {
-      req.body.priority = req.body.priority.toLowerCase();
-    }
-
-    // Find the task
-    const task = await Task.findById(req.params.id);
+    const task = await Task.findOne({
+      _id: req.params.id,
+      deletedAt: null,
+    });
 
     if (!task) {
       return res.status(404).json({
@@ -112,30 +154,67 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Apply updates correctly
+    const canModify = await canModifyTask(req.user, task);
+    if (!canModify) {
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    }
+
+    const previousStatus = task.status;
+    const previousAssignee = task.assignedTo?.toString();
+
+    if (req.body.status === "completed" && previousStatus !== "completed") {
+      req.body.completedAt = new Date();
+    }
+
+    if (req.body.status && req.body.status !== "completed") {
+      req.body.completedAt = null;
+    }
+
     task.set(req.body);
-
-    // Save changes
     await task.save();
+    await task.populate(populateOptions);
 
-    res.status(200).json({
-      success: true,
-      data: task,
+    await logActivity({
+      userId: req.user.id,
+      action: "UPDATE_TASK",
+      task,
+      metadata: req.body,
     });
 
+    if (
+      req.body.assignedTo &&
+      req.body.assignedTo.toString() !== previousAssignee
+    ) {
+      await notifyTaskAssigned(task, req.body.assignedTo);
+      await logActivity({
+        userId: req.user.id,
+        action: "ASSIGN_TASK",
+        task,
+        metadata: { assignedTo: req.body.assignedTo },
+      });
+    }
+
+    if (task.status === "completed" && previousStatus !== "completed") {
+      await notifyTaskCompleted(task);
+      await logActivity({
+        userId: req.user.id,
+        action: "COMPLETE_TASK",
+        task,
+      });
+    }
+
+    res.status(200).json({ success: true, data: task });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
-
-
 
 const deleteTask = async (req, res) => {
   try {
-    const task = await Task.findByIdAndDelete(req.params.id);
+    const task = await Task.findOne({
+      _id: req.params.id,
+      deletedAt: null,
+    });
 
     if (!task) {
       return res.status(404).json({
@@ -144,29 +223,32 @@ const deleteTask = async (req, res) => {
       });
     }
 
+    if (!isAdminRole(req.user.role)) {
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    }
+
+    task.deletedAt = new Date();
+    await task.save();
+
+    await logActivity({
+      userId: req.user.id,
+      action: "DELETE_TASK",
+      task,
+    });
+
     res.status(200).json({
       success: true,
-      message: "Task deleted successfully",
+      message: "Task soft deleted successfully",
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
-
-// const getTasks = async (req, res) => {};
-
-// const getTaskById = async (req, res) => {};
-
-// const updateTask = async (req, res) => {};
-
-// const deleteTask = async (req, res) => {};
 
 module.exports = {
   createTask,
   getTasks,
+  getOverdueTasks,
   getTaskById,
   updateTask,
   deleteTask,

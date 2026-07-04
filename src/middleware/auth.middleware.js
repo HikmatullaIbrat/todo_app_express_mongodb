@@ -8,7 +8,6 @@ const auth = (req, res, next) => {
   if (!header) {
     return res.status(401).json({ message: "No token provided" });
   }
-  console.log(req.headers.authorization);
   const token = header.split(" ")[1];
 
   try {

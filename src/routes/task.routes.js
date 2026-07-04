@@ -43,7 +43,7 @@ router.put(
 router.delete(
   "/:id",
   auth,
-  allowRoles("admin", "superadmin"),
+  allowRoles("employee", "admin", "superadmin"),
   deleteTask
 );
 

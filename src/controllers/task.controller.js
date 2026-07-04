@@ -6,12 +6,14 @@ const {
   canAccessTask,
   canModifyTask,
   isAdminRole,
+  getAuthenticatedUserId,
 } = require("../utils/taskAccess");
 const { logActivity } = require("../utils/activityLogger");
 const {
   notifyTaskAssigned,
   notifyTaskCompleted,
 } = require("../utils/notificationService");
+const { validateTaskTitle } = require("../utils/taskTitle");
 
 const populateOptions = [
   { path: "createdBy", select: "name email role" },
@@ -28,6 +30,12 @@ const createTask = async (req, res) => {
   try {
     normalizeEnums(req.body);
 
+    const titleValidation = validateTaskTitle(req.body.title);
+    if (!titleValidation.isValid) {
+      return res.status(400).json({ success: false, message: titleValidation.message });
+    }
+
+    const authenticatedUserId = getAuthenticatedUserId(req.user);
     const task = new Task({
       title: req.body.title,
       description: req.body.description,
@@ -35,10 +43,10 @@ const createTask = async (req, res) => {
       priority: req.body.priority,
       dueDate: req.body.dueDate,
       reminderDate: req.body.reminderDate,
-      createdBy: req.user.id,
-      assignedTo: req.body.assignedTo || req.user.id,
+      createdBy: authenticatedUserId,
+      assignedTo: req.body.assignedTo || authenticatedUserId,
       team: req.body.team,
-      owner: req.user.id,
+      owner: authenticatedUserId,
     });
 
     await task.save();
@@ -142,6 +150,11 @@ const updateTask = async (req, res) => {
   try {
     normalizeEnums(req.body);
 
+    const titleValidation = validateTaskTitle(req.body.title);
+    if (req.body.title && !titleValidation.isValid) {
+      return res.status(400).json({ success: false, message: titleValidation.message });
+    }
+
     const task = await Task.findOne({
       _id: req.params.id,
       deletedAt: null,
@@ -154,7 +167,13 @@ const updateTask = async (req, res) => {
       });
     }
 
-    const canModify = await canModifyTask(req.user, task);
+    const isSuperAdmin = req.user?.role === "superadmin";
+    const isAdmin = req.user?.role === "admin";
+    const authenticatedUserId = getAuthenticatedUserId(req.user);
+    const isOwner = authenticatedUserId && task.createdBy?.toString() === authenticatedUserId;
+    const isAssignee = authenticatedUserId && task.assignedTo?.toString() === authenticatedUserId;
+    const canModify = isSuperAdmin || isAdmin || isOwner || isAssignee;
+
     if (!canModify) {
       return res.status(403).json({ success: false, message: "Forbidden" });
     }
@@ -170,7 +189,17 @@ const updateTask = async (req, res) => {
       req.body.completedAt = null;
     }
 
-    task.set(req.body);
+    const payload = {
+      ...req.body,
+      createdBy: req.body.createdBy || task.createdBy || authenticatedUserId,
+      owner: req.body.owner || task.owner || authenticatedUserId,
+    };
+
+    if (req.body.assignedTo === undefined && task.assignedTo) {
+      payload.assignedTo = task.assignedTo;
+    }
+
+    task.set(payload);
     await task.save();
     await task.populate(populateOptions);
 
@@ -223,7 +252,14 @@ const deleteTask = async (req, res) => {
       });
     }
 
-    if (!isAdminRole(req.user.role)) {
+    const isSuperAdmin = req.user?.role === "superadmin";
+    const isAdmin = req.user?.role === "admin";
+    const authenticatedUserId = getAuthenticatedUserId(req.user);
+    const isOwner = authenticatedUserId && task.createdBy?.toString() === authenticatedUserId;
+    const isAssignee = authenticatedUserId && task.assignedTo?.toString() === authenticatedUserId;
+    const canModify = isSuperAdmin || isAdmin || isOwner || isAssignee;
+
+    if (!canModify) {
       return res.status(403).json({ success: false, message: "Forbidden" });
     }
 

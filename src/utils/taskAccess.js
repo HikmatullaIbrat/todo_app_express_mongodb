@@ -5,6 +5,13 @@ const STATUS_ORDER = { pending: 1, in_progress: 2, completed: 3 };
 
 const isAdminRole = (role) => role === "admin" || role === "superadmin";
 
+const getAuthenticatedUserId = (user) => {
+  if (!user) return null;
+  if (user._id) return user._id.toString();
+  if (user.id) return user.id.toString();
+  return null;
+};
+
 const getUserTeamIds = async (userId) => {
   const teams = await Team.find({ members: userId }).select("_id");
   return teams.map((team) => team._id);
@@ -12,6 +19,7 @@ const getUserTeamIds = async (userId) => {
 
 const buildTaskFilter = async (user, query = {}) => {
   const filter = { deletedAt: null };
+  const authenticatedUserId = getAuthenticatedUserId(user);
 
   if (query.status) {
     filter.status = query.status.toLowerCase();
@@ -40,16 +48,20 @@ const buildTaskFilter = async (user, query = {}) => {
     return filter;
   }
 
-  const teamIds = await getUserTeamIds(user.id);
+  if (!authenticatedUserId) {
+    return filter;
+  }
+
+  const teamIds = await getUserTeamIds(authenticatedUserId);
 
   if (teamIds.length > 0) {
     filter.$or = [
       { team: { $in: teamIds } },
-      { assignedTo: user.id },
-      { createdBy: user.id },
+      { assignedTo: authenticatedUserId },
+      { createdBy: authenticatedUserId },
     ];
   } else {
-    filter.$or = [{ assignedTo: user.id }, { createdBy: user.id }];
+    filter.$or = [{ assignedTo: authenticatedUserId }, { createdBy: authenticatedUserId }];
   }
 
   return filter;
@@ -94,20 +106,25 @@ const sortTasksInMemory = (tasks, query = {}) => {
 };
 
 const canAccessTask = async (user, task) => {
+  if (!user) return false;
+
   if (isAdminRole(user.role)) {
     return true;
   }
 
-  if (task.assignedTo && task.assignedTo.toString() === user.id) {
+  const authenticatedUserId = getAuthenticatedUserId(user);
+  if (!authenticatedUserId) return false;
+
+  if (task.assignedTo && task.assignedTo.toString() === authenticatedUserId) {
     return true;
   }
 
-  if (task.createdBy && task.createdBy.toString() === user.id) {
+  if (task.createdBy && task.createdBy.toString() === authenticatedUserId) {
     return true;
   }
 
   if (task.team) {
-    const teamIds = await getUserTeamIds(user.id);
+    const teamIds = await getUserTeamIds(authenticatedUserId);
     return teamIds.some((id) => id.toString() === task.team.toString());
   }
 
@@ -115,15 +132,20 @@ const canAccessTask = async (user, task) => {
 };
 
 const canModifyTask = async (user, task) => {
+  if (!user) return false;
+
   if (isAdminRole(user.role)) {
     return true;
   }
 
-  if (task.assignedTo && task.assignedTo.toString() === user.id) {
+  const authenticatedUserId = getAuthenticatedUserId(user);
+  if (!authenticatedUserId) return false;
+
+  if (task.assignedTo && task.assignedTo.toString() === authenticatedUserId) {
     return true;
   }
 
-  if (task.createdBy && task.createdBy.toString() === user.id) {
+  if (task.createdBy && task.createdBy.toString() === authenticatedUserId) {
     return true;
   }
 
@@ -134,6 +156,7 @@ module.exports = {
   PRIORITY_ORDER,
   STATUS_ORDER,
   isAdminRole,
+  getAuthenticatedUserId,
   getUserTeamIds,
   buildTaskFilter,
   buildSortOptions,

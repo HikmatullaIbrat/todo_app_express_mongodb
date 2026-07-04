@@ -13,6 +13,16 @@ const teamSchema = new mongoose.Schema(
         ref: "User",
       },
     ],
+    teamLeader: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ["active", "in_progress", "completed"],
+      default: "active",
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

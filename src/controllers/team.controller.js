@@ -1,20 +1,35 @@
 const Team = require("../models/team");
 const User = require("../models/user");
+const { notifyTeamMembers } = require("../utils/notificationService");
 
 const createTeam = async (req, res) => {
   try {
-    const { name, members } = req.body;
+    const { name, memberIds: selectedMemberIds, members, teamLeaderId, teamLeader, status } = req.body;
+    const leaderId = teamLeaderId || teamLeader || null;
+    const selectedMembers = Array.isArray(selectedMemberIds)
+      ? selectedMemberIds
+      : Array.isArray(members)
+        ? members
+        : [];
+    const memberIds = leaderId && !selectedMembers.includes(leaderId)
+      ? [...selectedMembers, leaderId]
+      : selectedMembers;
 
     const team = await Team.create({
       name,
-      members: members || [],
+      members: memberIds,
+      teamLeader: leaderId,
+      status: status || "active",
       createdBy: req.user.id,
     });
 
     await team.populate([
       { path: "members", select: "name email role" },
+      { path: "teamLeader", select: "name email role" },
       { path: "createdBy", select: "name email" },
     ]);
+
+    await notifyTeamMembers(team, team.members);
 
     res.status(201).json({ success: true, data: team });
   } catch (error) {
@@ -32,6 +47,7 @@ const getTeams = async (req, res) => {
 
     const teams = await Team.find(filter)
       .populate("members", "name email role")
+      .populate("teamLeader", "name email role")
       .populate("createdBy", "name email")
       .sort({ name: 1 });
 
@@ -49,6 +65,7 @@ const getTeamById = async (req, res) => {
   try {
     const team = await Team.findById(req.params.id)
       .populate("members", "name email role")
+      .populate("teamLeader", "name email role")
       .populate("createdBy", "name email");
 
     if (!team) {
@@ -82,12 +99,31 @@ const updateTeam = async (req, res) => {
       });
     }
 
-    team.set(req.body);
+    const { teamLeaderId, teamLeader, memberIds: selectedMemberIds, members, status } = req.body;
+    const leaderId = teamLeaderId || teamLeader || null;
+    const selectedMembers = Array.isArray(selectedMemberIds)
+      ? selectedMemberIds
+      : Array.isArray(members)
+        ? members
+        : team.members;
+    const memberIds = leaderId && !selectedMembers.includes(leaderId)
+      ? [...selectedMembers, leaderId]
+      : selectedMembers;
+
+    team.set({
+      ...req.body,
+      members: memberIds,
+      teamLeader: leaderId,
+      status: status || team.status || "active",
+    });
     await team.save();
     await team.populate([
       { path: "members", select: "name email role" },
+      { path: "teamLeader", select: "name email role" },
       { path: "createdBy", select: "name email" },
     ]);
+
+    await notifyTeamMembers(team, team.members);
 
     res.status(200).json({ success: true, data: team });
   } catch (error) {

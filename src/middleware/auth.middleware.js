@@ -1,3 +1,5 @@
+// this code is a middleware function that checks if the incoming request
+//  has a valid JWT token in the Authorization header.
 const jwt = require("jsonwebtoken");
 
 const auth = (req, res, next) => {
@@ -6,7 +8,7 @@ const auth = (req, res, next) => {
   if (!header) {
     return res.status(401).json({ message: "No token provided" });
   }
-
+  console.log(req.headers.authorization);
   const token = header.split(" ")[1];
 
   try {

@@ -1,9 +1,16 @@
 
 const Task = require("../models/task");
 
+const isOwner = require("../middleware/auth.isOwner");
+
 const createTask = async (req, res) => {
   try {
-    const task = new Task(req.body);
+    console.log(req.user.id);
+    const task = new Task({
+      ...req.body,
+      owner: req.user.id,
+      
+    });
 
     await task.save();
 
@@ -15,15 +22,43 @@ const createTask = async (req, res) => {
     });
   }
 };
+// const getTasks = async (req, res) => {
+//   try {
+//     const tasks = await Task.find();
+
+//     res.status(200).json({
+//       success: true,
+//       count: tasks.length,
+//       data: tasks,
+//     });
+//     console.log(req.user);
+//   } catch (error) {
+//     res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// };
 const getTasks = async (req, res) => {
   try {
-    const tasks = await Task.find();
+    const isEmployee = req.user.role === "employee";
+
+    let tasks;
+
+    if (isEmployee) {
+      tasks = await Task.find({
+        owner: req.user.id,
+      });
+    } else {
+      tasks = await Task.find();
+    }
 
     res.status(200).json({
       success: true,
       count: tasks.length,
       data: tasks,
     });
+
   } catch (error) {
     res.status(500).json({
       success: false,

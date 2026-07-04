@@ -1,5 +1,7 @@
 That's a great approach. Instead of building 20 separate projects, build **one Todo application that evolves into a production-grade backend**.
 
+
+build a complete react APP with front-end reactJS not next, for to do app with modules of tasks, management and User Management; so basically there are three different types of roles which are employee, Admin, Super Admin. the entry page should be redirected to login and 
 Here's how I'd structure it so each phase introduces new concepts naturally.
 
 # Phase 1 — Basic CRUD API

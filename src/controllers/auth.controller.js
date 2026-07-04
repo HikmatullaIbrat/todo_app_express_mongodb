@@ -42,47 +42,8 @@ const register = async (req, res) => {
 
 
 
-// routes/auth.js (continue)
-// import jwt from "jsonwebtoken";
 
-// POST /api/auth/login
-// router.post("/login", async (req, res) => {
-//   try {
-//     const { email, password } = req.body;
 
-//     // 1. Find user
-//     const user = await User.findOne({ email });
-//     if (!user) {
-//       return res.status(400).json({ message: "Invalid credentials" });
-//     }
-
-//     // 2. Compare password
-//     const isMatch = await bcrypt.compare(password, user.password);
-//     if (!isMatch) {
-//       return res.status(400).json({ message: "Invalid credentials" });
-//     }
-
-//     // 3. Create JWT payload
-//     const payload = {
-//       userId: user._id,
-//       role: user.role,
-//     };
-
-//     // 4. Sign token
-//     const token = jwt.sign(payload, process.env.JWT_SECRET, {
-//       expiresIn: "1h",
-//     });
-
-//     // 5. Send token
-//     res.json({
-//       message: "Logged in",
-//       token,
-//     });
-//   } catch (err) {
-//     console.error(err);
-//     res.status(500).json({ message: "Server error" });
-//   }
-// });
 
 const login = async (req, res) => {
   try {
@@ -146,6 +107,14 @@ const getUserById = async (req, res) => {
       });
     }
 
+    if (
+  req.user.role !== "admin" &&
+  req.user.role !== "superadmin" &&
+  req.user.id !== req.params.id
+) {
+  return res.status(403).json({ message: "Forbidden" });
+}
+
     res.status(200).json({
       success: true,
       data: user,
@@ -199,7 +168,28 @@ const updateUser = async (req, res) => {
   }
 };
 
+const updateUserRole = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
 
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    user.role = req.body.role;
+
+    await user.save();
+
+    res.json({
+      success: true,
+      message: "Role updated",
+      data: user,
+    });
+
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
 
 const deleteUser = async (req, res) => {
   try {
@@ -229,5 +219,6 @@ module.exports = {
   users,
   getUserById,
   updateUser,
-  deleteUser
+  deleteUser,
+  updateUserRole,
 };

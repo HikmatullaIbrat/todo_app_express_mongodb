@@ -21,6 +21,11 @@ const userSchema = new mongoose.Schema(
       enum: ["superadmin", "admin", "employee"],
       default: "employee",
     },
+
+    avatar: {
+      type: String,
+      default: "",
+    },
   },
   { timestamps: true }
 );

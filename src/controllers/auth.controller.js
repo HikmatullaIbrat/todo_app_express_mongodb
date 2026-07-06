@@ -1,9 +1,16 @@
 const User = require("../models/user");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-
+const { deleteAvatarFile } = require("../utils/avatarUpload");
 
 // const User = require("../models/user");
+
+const sanitizeUser = (user) => {
+  if (!user) return null;
+  const result = user.toObject ? user.toObject() : { ...user };
+  delete result.password;
+  return result;
+};
 
 const generateToken = (user) => {
   return jwt.sign(
@@ -39,10 +46,6 @@ const register = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-
-
-
-
 
 
 const login = async (req, res) => {
@@ -213,6 +216,100 @@ const deleteUser = async (req, res) => {
     });
   }
 };
+
+const getUserProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id || req.user._id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: sanitizeUser(user),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+const updateUserProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id || req.user._id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const allowedUpdates = { ...req.body };
+    delete allowedUpdates.avatar;
+    delete allowedUpdates.password;
+    delete allowedUpdates.role;
+
+    if (Object.keys(allowedUpdates).length > 0) {
+      user.set(allowedUpdates);
+      await user.save();
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: sanitizeUser(user),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+const uploadAvatar = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "No avatar file uploaded",
+      });
+    }
+
+    const user = await User.findById(req.user.id || req.user._id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    if (user.avatar) {
+      await deleteAvatarFile(user.avatar);
+    }
+
+    user.avatar = req.file.filename;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      data: sanitizeUser(user),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 module.exports = {
   register,
   login,
@@ -221,4 +318,7 @@ module.exports = {
   updateUser,
   deleteUser,
   updateUserRole,
+  getUserProfile,
+  updateUserProfile,
+  uploadAvatar,
 };

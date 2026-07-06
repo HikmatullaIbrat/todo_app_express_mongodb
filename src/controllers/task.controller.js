@@ -107,9 +107,19 @@ const getOverdueTasks = async (req, res) => {
       overdue: "true",
     });
 
-    const tasks = await Task.find(filter)
+    const effectiveQuery = {
+      ...req.query,
+      sortBy: req.query.sortBy || "priority",
+      sortOrder: req.query.sortOrder || "desc",
+    };
+
+    let tasks = await Task.find(filter)
       .populate(populateOptions)
-      .sort({ dueDate: 1 });
+      .sort(buildSortOptions(effectiveQuery));
+
+    if (effectiveQuery.sortBy === "priority" || effectiveQuery.sortBy === "status") {
+      tasks = sortTasksInMemory(tasks, effectiveQuery);
+    }
 
     res.status(200).json({
       success: true,

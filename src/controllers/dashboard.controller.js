@@ -58,9 +58,22 @@ const getOverdueStats = async (req, res) => {
     const filter = await buildTaskFilter(req.user, { overdue: "true" });
     const count = await Task.countDocuments(filter);
 
+    const topOverdueTasks = await Task.find(filter)
+      .select("title priority dueDate status assignedTo createdBy")
+      .populate([
+        { path: "assignedTo", select: "name email" },
+        { path: "createdBy", select: "name email" },
+      ])
+      .sort({ priority: -1, dueDate: 1 })
+      .limit(10)
+      .lean();
+
     res.status(200).json({
       success: true,
-      data: { overdue: count },
+      data: {
+        overdue: count,
+        topOverdueTasks,
+      },
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

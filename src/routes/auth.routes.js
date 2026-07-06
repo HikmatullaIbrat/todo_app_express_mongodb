@@ -4,10 +4,11 @@ const router = express.Router();
 
 const auth = require("../middleware/auth.middleware");
 const allowRoles = require("../middleware/auth.roles");
+const { upload } = require("../utils/avatarUpload");
 // const isOwner = require("../middleware/auth.isOwner");
 
 
-const { register, login, users, getUserById, updateUser, deleteUser, updateUserRole,
+const { register, login, users, getUserById, updateUser, deleteUser, updateUserRole, uploadAvatar,
  } = require("../controllers/auth.controller");
 
 
